@@ -3,20 +3,35 @@ import SwiftUI
 struct FlowHabitList: View {
     @EnvironmentObject private var store: FlowStore
 
+    @State private var draft: FlowTask?
+    @State private var now = Date()
+    private let refresh = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
     var body: some View {
         List {
             let habits = store.data.tasks.filter { $0.habitGoal != nil }
-            if habits.isEmpty { Text("ToDoの追加時にカテゴリで「習慣」を選択できます。") }
+            if habits.isEmpty {
+                Text("右上の＋で習慣と週の目標回数を登録できます。").foregroundStyle(.secondary)
+            }
             ForEach(habits) { task in
                 NavigationLink {
                     FlowHabitDetail(taskID: task.id)
                 } label: {
-                    Label(task.title, systemImage: "circle.grid.2x2")
-                }
+                    FlowHabitWeek(task: task, calendar: FlowHabitCalendar(taskID: task.id, days: store.data.habitDays, now: now, clock: store.clock))
+                }.accessibilityIdentifier("habit-link:" + task.title)
             }
         }
         .flowScreen()
         .navigationTitle("習慣の記録")
+        .onReceive(refresh) { now = $0 }
+        .onAppear { now = Date() }
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button { draft = FlowTask(title: "", day: store.clock.today(), category: "習慣", habitGoal: 3) } label: {
+                    Image(systemName: "plus").accessibilityLabel("習慣を追加")
+                }.disabled(!store.ready)
+            }
+        }
+        .sheet(item: $draft) { task in TaskEditor(task: task) }
     }
 }
 
@@ -137,7 +152,47 @@ struct FlowHabitDetail: View {
         case .completed: return FlowTheme.accent
         case .failed: return .red
         case .rest: return .yellow
-        case nil: return .white
+        case nil: return FlowTheme.card
+        }
+    }
+}
+
+private struct FlowHabitWeek: View {
+    let task: FlowTask
+    let calendar: FlowHabitCalendar
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(task.title).font(.headline)
+            if let week = calendar.interval(month: false, offset: 0) {
+                let days = calendar.days(in: week)
+                let count = calendar.counts(in: week).completed
+                HStack {
+                    Text("今週 \(count) / \(task.habitGoal ?? 1)回").monospacedDigit().foregroundStyle(FlowTheme.action)
+                    Spacer()
+                    Text("連続 \(calendar.streak)日").foregroundStyle(.secondary)
+                }.font(.subheadline.weight(.medium))
+                HStack(spacing: 2) {
+                    ForEach(days, id: \.self) { day in
+                        VStack(spacing: 6) {
+                            let weekday = calendar.clock.calendar.component(.weekday, from: day)
+                            Text(["日","月","火","水","木","金","土"][weekday-1]).font(.caption)
+                            mark(calendar.records[day]).font(.body)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical,6)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(day == calendar.today ? FlowTheme.pale : Color.clear))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(calendar.clock.label(day) + " " + (calendar.records[day]?.label ?? "未記録"))
+                    }
+                }
+            }
+        }.padding(.vertical,8)
+    }
+    private func mark(_ result: FlowHabitOutcome?) -> some View {
+        switch result {
+        case .completed: return Image(systemName: "checkmark.circle.fill").foregroundColor(FlowTheme.action)
+        case .failed: return Image(systemName: "xmark.circle").foregroundColor(Color.red)
+        case .rest: return Image(systemName: "moon.fill").foregroundColor(FlowTheme.star)
+        case nil: return Image(systemName: "circle").foregroundColor(Color.secondary)
         }
     }
 }

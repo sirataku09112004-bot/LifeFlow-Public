@@ -17,7 +17,7 @@ struct FlowGoalsView: View {
                             Label(store.clock.label(goal.deadline), systemImage: "calendar")
                                 .font(.caption)
                                 .foregroundStyle(!goal.isDone && goal.deadline < store.clock.today() ? Color.red : FlowTheme.ink)
-                            ProgressView(value: goal.progress).tint(FlowTheme.accent)
+                            FlowMeter(fraction: goal.progress).accessibilityLabel("目標の進捗").accessibilityValue(String(Int(goal.progress * 100)) + "%")
                             Text(goal.isDone ? "達成" : "\(goal.completedSteps)/\(goal.steps.count)完了")
                                 .font(.caption)
                         }
@@ -58,7 +58,7 @@ struct FlowGoalDetail: View {
                 Section {
                     Text(goal.title).font(.title2.bold())
                     Label(store.clock.label(goal.deadline), systemImage: "calendar")
-                    ProgressView(value: goal.progress).tint(FlowTheme.accent)
+                    FlowMeter(fraction: goal.progress).accessibilityLabel("目標の進捗").accessibilityValue(String(Int(goal.progress * 100)) + "%")
                     Text("\(goal.completedSteps)/\(goal.steps.count)完了・\(Int((goal.progress * 100).rounded()))%")
                     Button(goal.isDone ? "未達成に戻す" : "目標を達成にする") {
                         var updated = goal

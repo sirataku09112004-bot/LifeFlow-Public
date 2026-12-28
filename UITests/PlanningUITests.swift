@@ -9,6 +9,21 @@ final class PlanningUITests: XCTestCase {
         return app
     }
 
+    func testCalendarAndFocusNavigation() {
+        let app = launch()
+        let focus = app.buttons["top-three"]
+        XCTAssertTrue(focus.waitForExistence(timeout: 8))
+        focus.tap()
+        XCTAssertTrue(app.buttons["complete:A Normal"].exists)
+        focus.tap()
+        app.tabBars.buttons["カレンダー"].tap()
+        XCTAssertTrue(app.buttons["次の月"].waitForExistence(timeout: 5))
+        app.buttons["次の月"].tap()
+        app.buttons["前の月"].tap()
+        app.buttons["今日"].tap()
+        XCTAssertTrue(app.buttons["選択日に追加"].exists)
+    }
+
     func testPlanTodayAndChangeDeadlineIndependently() {
         let app = launch()
         let count = app.staticTexts["today-progress-count"]
@@ -55,8 +70,8 @@ final class PlanningUITests: XCTestCase {
 
     func testPastHabitDayCanBeEdited() {
         let app = launch()
-        app.buttons["習慣の記録"].firstMatch.tap()
-        app.staticTexts["C Habit"].firstMatch.tap()
+        app.tabBars.buttons["習慣"].tap()
+        app.buttons["habit-link:C Habit"].firstMatch.tap()
         let previous = app.buttons["前の期間"]
         reveal(previous, in: app)
         previous.tap()

@@ -3,6 +3,7 @@ import SwiftUI
 @main @MainActor struct LifeFlowApp: App {
     @StateObject private var store = FlowStore()
     @State private var tab = 0
+    @AppStorage("flowAppearance") private var appearance = 0
     @State private var linkedTask: FlowTask?
     @State private var pendingWidgetCompletion: FlowWidgetRoute?
     @Environment(\.scenePhase) private var phase
@@ -11,7 +12,9 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             TabView(selection: $tab) {
-                FlowHome().tabItem { Label("ToDo", systemImage: "checklist") }.tag(0)
+                FlowHome().tabItem { Label("今日のToDo", systemImage: "checklist") }.tag(0)
+                FlowAgendaView().tabItem { Label("カレンダー", systemImage: "calendar") }.tag(2)
+                NavigationStack { FlowHabitList() }.tabItem { Label("習慣", systemImage: "circle.grid.2x2.fill") }.tag(3)
                 FlowGoalsView().tabItem { Label("年間目標", systemImage: "target") }.tag(1)
             }.environmentObject(store)
                 .onOpenURL { url in
@@ -31,7 +34,8 @@ import SwiftUI
                     TaskEditor(task: task).environmentObject(store)
                 }
                 .tint(FlowTheme.action)
-                .preferredColorScheme(.light)
+                .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
+
                 .onChange(of: store.ready) { _ in completePendingWidgetTaskIfReady() }
                 .onChange(of: phase) { if $0 == .active { opened() } }
                 .onAppear { if phase == .active { opened() } }
@@ -65,6 +69,8 @@ struct FlowHome: View {
     @Environment(\.scenePhase) private var phase
     @State private var scheduleTask: FlowTask?
     @State private var showingOrder = false
+    @State private var focusOnly = false
+    @AppStorage("flowAppearance") private var appearance = 0
     @State private var favoritesOnly = false
     @State private var now = Date()
     @State private var showingHelp = false
@@ -92,19 +98,19 @@ struct FlowHome: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("カテゴリ", selection: $categoryFilter) {
-                        Text("すべて").tag(FlowCategoryFilter.all)
-                        Text("未分類").tag(FlowCategoryFilter.uncategorized)
-                        ForEach(categories, id: \.self) { Text($0).tag(FlowCategoryFilter.named($0)) }
-                    }.pickerStyle(.menu)
-                }.listRowBackground(FlowTheme.pale)
-                if categoryFilter == .named("習慣") || store.data.tasks.contains(where: { $0.habitGoal != nil }) {
-                    NavigationLink {
-                        FlowHabitList()
-                    } label: {
-                        Label("習慣の記録", systemImage: "circle.grid.2x2")
-                    }.listRowBackground(FlowTheme.pale)
-                }
+                    HStack {
+                        Picker("カテゴリ", selection: $categoryFilter) {
+                            Text("すべて").tag(FlowCategoryFilter.all)
+                            Text("未分類").tag(FlowCategoryFilter.uncategorized)
+                            ForEach(categories, id: \.self) { Text($0).tag(FlowCategoryFilter.named($0)) }
+                        }.pickerStyle(.menu).labelsHidden().lineLimit(1)
+                        Spacer()
+                        Button { focusOnly.toggle() } label: {
+                            Label(focusOnly ? "全件に戻す" : "上位3件", systemImage: focusOnly ? "list.bullet" : "scope")
+                                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                        }.buttonStyle(.borderless).accessibilityIdentifier("top-three")
+                    }
+                }.listRowBackground(FlowTheme.card)
                 let pending = favoritesOnly ? taskList.today.filter(\.favorite) : taskList.today
                 let completed = store.data.completedToday(now: now, clock: store.clock,
                                                           category: categoryFilter, favoritesOnly: favoritesOnly)
@@ -113,14 +119,18 @@ struct FlowHome: View {
                 let progress = FlowTodayProgress(data: store.data, pending: unfinished, completed: completed,
                                                  now: now, clock: store.clock, category: categoryFilter,
                                                  favoritesOnly: favoritesOnly)
-                Section("今日のToDo") {
+                Section(focusOnly ? "上位3件" : "今日のToDo") {
                     todayProgress(progress)
-                    ForEach(unfinished) { taskRow($0) }
+                    ForEach(focusOnly ? Array(unfinished.prefix(3)) : unfinished) { taskRow($0) }
+                    if !focusOnly {
                     ForEach(completed) { completedRow($0) }
+                    } else if unfinished.isEmpty && progress.total > 0 {
+                        Text("残りのToDoはありません").foregroundStyle(.secondary)
+                    }
                 }
                 let upcoming = favoritesOnly ? taskList.favorites : taskList.all
                 let later = upcoming.filter { !$0.belongsToToday(store.clock.today(now), clock: store.clock) }
-                if !later.isEmpty {
+                if !focusOnly && !later.isEmpty {
                     Section("今後の予定") {
                         ForEach(later) { taskRow($0) }
                     }
@@ -147,6 +157,11 @@ struct FlowHome: View {
                             .accessibilityLabel(favoritesOnly ? "すべてのToDoを表示" : "お気に入りを表示")
                     }
                     Menu {
+                        Picker("外観", selection: $appearance) {
+                            Text("端末に合わせる").tag(0)
+                            Text("ライト").tag(1)
+                            Text("ダーク").tag(2)
+                        }.pickerStyle(.menu)
                         Button("振り返り・履歴") { showingProgress = true }
                         Button("ToDoを検索") { showingSearch = true }
                         Button("通知設定") { showingNotifications = true }
@@ -294,14 +309,7 @@ struct FlowHome: View {
                     HStack { progressCount(progress); Spacer(minLength: 8); progressPercent(progress) }
                     VStack(alignment: .leading, spacing: 4) { progressCount(progress); progressPercent(progress) }
                 }
-                GeometryReader { geometry in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(FlowTheme.pale)
-                        Capsule().fill(FlowTheme.accent)
-                            .frame(width: geometry.size.width * progress.fraction)
-                    }
-                }
-                .frame(height: 5)
+                FlowMeter(fraction: progress.fraction)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("今日の進捗")
                 .accessibilityValue("\(progress.percent)%")
@@ -314,12 +322,12 @@ struct FlowHome: View {
     }
 
     private func progressCount(_ progress: FlowTodayProgress) -> some View {
-        Text("\(progress.completed) / \(progress.total)件達成").fontWeight(.semibold)
+        Text("\(progress.completed) / \(progress.total)件達成").font(.headline).monospacedDigit()
             .accessibilityIdentifier("today-progress-count")
     }
 
     private func progressPercent(_ progress: FlowTodayProgress) -> some View {
-        Text(progress.completed == progress.total ? "すべて達成！ 100%" : "\(progress.percent)%")
+        Text(progress.completed == progress.total ? "すべて達成！ 100%" : "\(progress.percent)%").font(.title2.bold()).monospacedDigit()
             .foregroundStyle(FlowTheme.action)
     }
 
@@ -356,7 +364,7 @@ struct FlowHome: View {
         case 1: text = "明日が期限"
         default: text = "あと\(days)日"
         }
-        let color: Color = days < 0 ? .red : (days <= 3 ? Color(red: 0.62, green: 0.30, blue: 0.04) : FlowTheme.ink)
+        let color: Color = days < 0 ? .red : (days <= 3 ? FlowTheme.star : FlowTheme.ink)
         return Text(text).font(.caption.weight(days <= 3 ? .semibold : .regular)).foregroundStyle(color)
     }
 
@@ -372,8 +380,16 @@ struct FlowHome: View {
                 Button { editing = task } label: {
                     VStack(alignment: .leading) {
                         Text(task.title).font(.headline).fixedSize(horizontal: false, vertical: true).foregroundStyle(task.originDay == nil ? FlowTheme.ink : Color.red)
-                        Text(store.clock.label(task.deadline)).font(.caption).foregroundStyle(.secondary)
-                        deadlineStatus(task)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) {
+                                Text(store.clock.label(task.deadline)).font(.caption).foregroundStyle(.secondary)
+                                deadlineStatus(task)
+                            }.fixedSize()
+                            VStack(alignment: .leading) {
+                                Text(store.clock.label(task.deadline)).font(.caption).foregroundStyle(.secondary)
+                                deadlineStatus(task)
+                            }
+                        }
                         if task.isPlannedToday(store.clock.today(now), clock: store.clock) {
                             Label("今日やる", systemImage: "calendar").font(.caption)
                                 .foregroundStyle(FlowTheme.action)
@@ -423,10 +439,12 @@ struct FlowHome: View {
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }.disabled(!canFail)
-                Button(role: .destructive) { deleting = task } label: {
-                    Image(systemName: "trash").frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }.accessibilityLabel("削除")
+                Menu {
+                    Button("編集") { editing = task }
+                    Button("削除", role: .destructive) { deleting = task }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("その他の操作")
             }
         }
         .padding(.vertical, 4)
